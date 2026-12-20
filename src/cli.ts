@@ -1,0 +1,76 @@
+#!/usr/bin/env node
+import { parseArgs, readBoolFlag } from './args.js';
+import { loadDotEnv } from './client.js';
+import { runExport } from './commands/export.js';
+import { runOverview } from './commands/overview.js';
+import { runPnl } from './commands/pnl.js';
+import { runWatch } from './commands/watch.js';
+
+const VERSION = '1.0.0';
+
+const HELP_TEXT = `Hyperliquid Portfolio Tracker (hl-portfolio) v${VERSION}
+Zero-API-key portfolio valuation, PnL analytics, funding history, live WebSocket tracking, and tax exports.
+Built on @siebly/hyperliquid-api (https://docs.siebly.com/hyperliquid/).
+
+Usage:
+  hl-portfolio <command> [options]
+
+Commands:
+  overview   Unified perp, spot, and vault equity with open positions and liquidation distance
+  pnl        Realised PnL, trading fees, net funding, win rate, and per-coin breakdown
+  export     Tax and accounting-ready CSV or JSON ledger export (dry-run by default; --live writes)
+  watch      Live WebSocket equity, fill, and funding stream (pure NDJSON with --json)
+
+Common options:
+  --address <0x...>   Wallet address (repeatable or comma-separated)
+  --wallets <file>    Path to a JSON or newline-delimited wallet list
+  --days <n>          Lookback window in days for pnl/export (default: 30, range: 1..3650)
+  --coin <symbol>     Filter pnl report to a single market (e.g. BTC, ETH)
+  --format <csv|json> Export file format (default: csv)
+  --out <path>        Target file path for export
+  --live              Write export output to disk (default is dry-run preview)
+  --duration <sec>    Stop watch automatically after N seconds (default: 0 = run until Ctrl+C)
+  --dex <name>        Query a specific HIP-3 builder-deployed perp DEX in overview
+  --testnet           Use Hyperliquid testnet endpoints
+  --json              Emit structured JSON (or NDJSON for watch)
+  -h, --help          Show this help message
+  -v, --version       Show CLI version
+`;
+
+async function main(): Promise<void> {
+  loadDotEnv();
+  const parsed = parseArgs(process.argv.slice(2));
+
+  if (readBoolFlag(parsed.flags, 'version', false)) {
+    console.log(VERSION);
+    return;
+  }
+
+  if (readBoolFlag(parsed.flags, 'help', false) || parsed.command === null || parsed.command === 'help') {
+    console.log(HELP_TEXT);
+    return;
+  }
+
+  switch (parsed.command) {
+    case 'overview':
+      await runOverview(parsed.flags);
+      return;
+    case 'pnl':
+      await runPnl(parsed.flags);
+      return;
+    case 'export':
+      await runExport(parsed.flags);
+      return;
+    case 'watch':
+      await runWatch(parsed.flags);
+      return;
+    default:
+      throw new Error(`Unknown command "${parsed.command}". Run with --help to see available commands.`);
+  }
+}
+
+main().catch((err: unknown) => {
+  const message = err instanceof Error ? err.message : String(err);
+  console.error(`Error: ${message}`);
+  process.exitCode = 1;
+});
