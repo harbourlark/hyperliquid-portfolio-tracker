@@ -1,7 +1,7 @@
 {
   "name": "hyperliquid-portfolio-tracker",
-  "version": "1.0.0",
-  "description": "Zero-API-key TypeScript CLI for Hyperliquid portfolio valuation, realised and unrealised PnL analytics, funding history, live WebSocket tracking, and tax-ready CSV/JSON exports via @siebly/hyperliquid-api.",
+  "version": "1.1.0",
+  "description": "Zero-API-key TypeScript CLI for Hyperliquid multi-wallet portfolio aggregation, margin risk monitoring, realised and unrealised PnL analytics, live WebSocket tracking, and CSV/JSON/JSONL exports via @siebly/hyperliquid-api.",
   "type": "module",
   "bin": {
     "hl-portfolio": "./dist/cli.js"

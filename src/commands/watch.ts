@@ -3,7 +3,7 @@ import type {
   UserFillsEvent,
   UserFundingsEvent,
 } from '@siebly/hyperliquid-api';
-import { readBoolFlag, readIntegerFlag, readStringFlag, readStringFlags } from '../args.js';
+import { readAddressFlags, readBoolFlag, readIntegerFlag, readStringFlag } from '../args.js';
 import { createWebsocketClient, networkLabel } from '../client.js';
 import { formatPrice, formatSignedUsd, formatUsd, toNumber } from '../format.js';
 import { resolveWallets, shortAddress } from '../wallets.js';
@@ -13,7 +13,7 @@ export async function runWatch(flags: Map<string, string[]>): Promise<void> {
   const json = readBoolFlag(flags, 'json', false);
   const durationSec = readIntegerFlag(flags, 'duration', 0, 0, 86400);
   const wallets = resolveWallets({
-    addressFlags: readStringFlags(flags, 'address'),
+    addressFlags: readAddressFlags(flags),
     walletsFile: readStringFlag(flags, 'wallets'),
     envAddress: process.env['HL_WALLET_ADDRESS'],
     envWallets: process.env['HL_WALLETS'],

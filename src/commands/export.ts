@@ -1,20 +1,20 @@
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { buildTaxLedgerRows, renderTaxLedgerCsv, type TaxLedgerRow } from '../analytics.js';
-import { readBoolFlag, readIntegerFlag, readStringFlag, readStringFlags } from '../args.js';
+import { readAddressFlags, readBoolFlag, readIntegerFlag, readStringFlag } from '../args.js';
 import { createRestClient, networkLabel } from '../client.js';
 import { formatSignedUsd, formatUsd, renderTable } from '../format.js';
 import { fetchUserFillsRange, fetchUserFundingRange, fetchUserLedgerRange } from '../history.js';
 import { resolveWallets } from '../wallets.js';
 
-export type ExportFormat = 'csv' | 'json';
+export type ExportFormat = 'csv' | 'json' | 'jsonl';
 
 export function parseExportFormat(raw: string | undefined): ExportFormat {
   const value = (raw ?? 'csv').trim().toLowerCase();
-  if (value === 'csv' || value === 'json') {
+  if (value === 'csv' || value === 'json' || value === 'jsonl') {
     return value;
   }
-  throw new Error(`Invalid --format "${raw}". Expected "csv" or "json".`);
+  throw new Error(`Invalid --format "${raw}". Expected "csv", "json", or "jsonl".`);
 }
 
 export async function runExport(flags: Map<string, string[]>): Promise<void> {
@@ -29,7 +29,7 @@ export async function runExport(flags: Map<string, string[]>): Promise<void> {
   const outPath = resolve(outFlag ?? `hyperliquid-ledger-${days}d.${format}`);
 
   const wallets = resolveWallets({
-    addressFlags: readStringFlags(flags, 'address'),
+    addressFlags: readAddressFlags(flags),
     walletsFile: readStringFlag(flags, 'wallets'),
     envAddress: process.env['HL_WALLET_ADDRESS'],
     envWallets: process.env['HL_WALLETS'],
@@ -74,17 +74,19 @@ export async function runExport(flags: Map<string, string[]>): Promise<void> {
   const serialized =
     format === 'csv'
       ? renderTaxLedgerCsv(allRows)
-      : JSON.stringify(
-          {
-            network: networkLabel(testnet),
-            days,
-            wallets: wallets.map((w) => w.address),
-            rowCount: allRows.length,
-            rows: allRows,
-          },
-          null,
-          2,
-        ) + '\n';
+      : format === 'jsonl'
+        ? allRows.map((row) => JSON.stringify(row)).join('\n') + (allRows.length > 0 ? '\n' : '')
+        : JSON.stringify(
+            {
+              network: networkLabel(testnet),
+              days,
+              wallets: wallets.map((w) => w.address),
+              rowCount: allRows.length,
+              rows: allRows,
+            },
+            null,
+            2,
+          ) + '\n';
 
   const bytes = Buffer.byteLength(serialized, 'utf8');
 

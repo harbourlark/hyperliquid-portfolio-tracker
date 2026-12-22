@@ -1,6 +1,6 @@
 import type { UserFill, UserFunding } from '@siebly/hyperliquid-api';
 import { aggregatePnl, extractPortfolioPeriods, type PortfolioPeriodSummary } from '../analytics.js';
-import { readBoolFlag, readIntegerFlag, readStringFlag, readStringFlags } from '../args.js';
+import { readAddressFlags, readBoolFlag, readIntegerFlag, readStringFlag } from '../args.js';
 import { createRestClient, networkLabel } from '../client.js';
 import { formatPct, formatSignedUsd, formatUsd, renderTable } from '../format.js';
 import { fetchUserFillsRange, fetchUserFundingRange } from '../history.js';
@@ -12,7 +12,7 @@ export async function runPnl(flags: Map<string, string[]>): Promise<void> {
   const days = readIntegerFlag(flags, 'days', 30, 1, 3650);
   const coinFilter = readStringFlag(flags, 'coin')?.trim().toUpperCase();
   const wallets = resolveWallets({
-    addressFlags: readStringFlags(flags, 'address'),
+    addressFlags: readAddressFlags(flags),
     walletsFile: readStringFlag(flags, 'wallets'),
     envAddress: process.env['HL_WALLET_ADDRESS'],
     envWallets: process.env['HL_WALLETS'],

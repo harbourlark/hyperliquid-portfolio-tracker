@@ -6,6 +6,7 @@ export interface ParsedArgs {
 
 const VALUE_FLAGS = new Set([
   'address',
+  'addresses',
   'wallets',
   'days',
   'coin',
@@ -14,6 +15,8 @@ const VALUE_FLAGS = new Set([
   'dex',
   'duration',
   'preview',
+  'warn-margin-pct',
+  'warn-liq-pct',
 ]);
 
 const BOOLEAN_FLAGS = new Set([
@@ -123,6 +126,11 @@ export function readStringFlags(flags: Map<string, string[]>, name: string): str
   return flags.get(name) ?? [];
 }
 
+/** Combine repeatable --address and --addresses flags into a single list. */
+export function readAddressFlags(flags: Map<string, string[]>): string[] {
+  return [...readStringFlags(flags, 'address'), ...readStringFlags(flags, 'addresses')];
+}
+
 export function readIntegerFlag(
   flags: Map<string, string[]>,
   name: string,
@@ -139,6 +147,28 @@ export function readIntegerFlag(
   }
   const parsed = Number.parseInt(raw, 10);
   if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
+    throw new Error(`Flag --${name} must be between ${min} and ${max} (got ${raw}).`);
+  }
+  return parsed;
+}
+
+export function readNumberFlag(
+  flags: Map<string, string[]>,
+  name: string,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  const raw = readStringFlag(flags, name);
+  if (raw === undefined) {
+    return fallback;
+  }
+  const trimmed = raw.trim();
+  if (!/^-?\d+(\.\d+)?$/.test(trimmed)) {
+    throw new Error(`Flag --${name} must be a number between ${min} and ${max} (got "${raw}").`);
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
     throw new Error(`Flag --${name} must be between ${min} and ${max} (got ${raw}).`);
   }
   return parsed;

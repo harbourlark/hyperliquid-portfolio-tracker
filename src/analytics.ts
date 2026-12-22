@@ -47,12 +47,27 @@ export interface WalletOverview {
   vaultEquityUsd: number;
   totalEquityUsd: number;
   marginUsedUsd: number;
+  marginRatioPct: number | null;
   withdrawableUsd: number;
   totalNotionalUsd: number;
   unrealizedPnlUsd: number;
   openPositionCount: number;
   positions: PositionRow[];
   spotHoldings: SpotHoldingRow[];
+}
+
+export interface CoinExposureRow {
+  coin: string;
+  walletCount: number;
+  longSize: number;
+  shortSize: number;
+  netSize: number;
+  longNotionalUsd: number;
+  shortNotionalUsd: number;
+  grossNotionalUsd: number;
+  netNotionalUsd: number;
+  netSide: 'LONG' | 'SHORT' | 'FLAT';
+  unrealizedPnlUsd: number;
 }
 
 export interface MultiWalletOverview {
@@ -63,14 +78,58 @@ export interface MultiWalletOverview {
     vaultEquityUsd: number;
     totalEquityUsd: number;
     marginUsedUsd: number;
+    marginRatioPct: number | null;
+    weightedMarginUsagePct: number | null;
+    grossLeverage: number | null;
     withdrawableUsd: number;
     totalNotionalUsd: number;
     unrealizedPnlUsd: number;
     openPositionCount: number;
   };
+  netExposureByCoin: CoinExposureRow[];
   positions: PositionRow[];
   spotHoldings: SpotHoldingRow[];
 }
+
+export interface MarginRiskThresholds {
+  warnMarginPct: number;
+  warnLiqPct: number;
+}
+
+export type RiskSeverity = 'WARNING' | 'CRITICAL';
+export type RiskStatus = 'OK' | 'WARNING' | 'CRITICAL';
+
+export interface RiskWarning {
+  severity: RiskSeverity;
+  code: 'PORTFOLIO_MARGIN' | 'WALLET_MARGIN' | 'LIQUIDATION_DISTANCE';
+  wallet?: string;
+  walletLabel?: string;
+  coin?: string;
+  side?: 'LONG' | 'SHORT';
+  metricPct: number;
+  thresholdPct: number;
+  message: string;
+}
+
+export interface MarginHealthSummary {
+  status: RiskStatus;
+  thresholds: MarginRiskThresholds;
+  portfolioMarginRatioPct: number | null;
+  weightedMarginUsagePct: number | null;
+  grossLeverage: number | null;
+  nearestLiquidation: {
+    wallet: string;
+    walletLabel: string;
+    coin: string;
+    side: 'LONG' | 'SHORT';
+    liquidationPx: number | null;
+    liquidationDistancePct: number;
+  } | null;
+  warnings: RiskWarning[];
+}
+
+export const DEFAULT_WARN_MARGIN_PCT = 75;
+export const DEFAULT_WARN_LIQ_PCT = 15;
 
 const STABLE_TOKENS = new Set(['USDC', 'USDT', 'USDH', 'USDE', 'DAI', 'FEUSD']);
 
@@ -143,6 +202,14 @@ export function computeLiquidationDistancePct(
   return Number.isFinite(dist) ? dist : null;
 }
 
+export function computeMarginRatioPct(marginUsedUsd: number, perpEquityUsd: number): number | null {
+  if (!Number.isFinite(marginUsedUsd) || !Number.isFinite(perpEquityUsd) || perpEquityUsd <= 0) {
+    return null;
+  }
+  const ratio = (marginUsedUsd / perpEquityUsd) * 100;
+  return Number.isFinite(ratio) ? ratio : null;
+}
+
 export function buildWalletOverview(input: {
   wallet: TrackedWallet;
   perp: PerpAccountSummaryResponse;
@@ -153,6 +220,7 @@ export function buildWalletOverview(input: {
 }): WalletOverview {
   const perpEquityUsd = toNumber(input.perp.marginSummary.accountValue);
   const marginUsedUsd = toNumber(input.perp.marginSummary.totalMarginUsed);
+  const marginRatioPct = computeMarginRatioPct(marginUsedUsd, perpEquityUsd);
   const withdrawableUsd = toNumber(input.perp.withdrawable);
   const totalNotionalUsd = toNumber(input.perp.marginSummary.totalNtlPos);
 
@@ -236,6 +304,7 @@ export function buildWalletOverview(input: {
     vaultEquityUsd,
     totalEquityUsd,
     marginUsedUsd,
+    marginRatioPct,
     withdrawableUsd,
     totalNotionalUsd,
     unrealizedPnlUsd,
@@ -245,6 +314,72 @@ export function buildWalletOverview(input: {
   };
 }
 
+export function computeNetCoinExposure(positions: readonly PositionRow[]): CoinExposureRow[] {
+  const map = new Map<
+    string,
+    {
+      wallets: Set<string>;
+      longSize: number;
+      shortSize: number;
+      longNotionalUsd: number;
+      shortNotionalUsd: number;
+      unrealizedPnlUsd: number;
+    }
+  >();
+
+  for (const p of positions) {
+    let bucket = map.get(p.coin);
+    if (!bucket) {
+      bucket = {
+        wallets: new Set<string>(),
+        longSize: 0,
+        shortSize: 0,
+        longNotionalUsd: 0,
+        shortNotionalUsd: 0,
+        unrealizedPnlUsd: 0,
+      };
+      map.set(p.coin, bucket);
+    }
+    bucket.wallets.add(p.wallet);
+    if (p.side === 'LONG') {
+      bucket.longSize += p.size;
+      bucket.longNotionalUsd += p.notionalUsd;
+    } else {
+      bucket.shortSize += p.size;
+      bucket.shortNotionalUsd += p.notionalUsd;
+    }
+    bucket.unrealizedPnlUsd += p.unrealizedPnlUsd;
+  }
+
+  const rows: CoinExposureRow[] = Array.from(map.entries()).map(([coin, b]) => {
+    const netSize = b.longSize - b.shortSize;
+    const netNotionalUsd = b.longNotionalUsd - b.shortNotionalUsd;
+    const grossNotionalUsd = b.longNotionalUsd + b.shortNotionalUsd;
+    const isFlat = Math.abs(netNotionalUsd) < 1e-6 && Math.abs(netSize) < 1e-9;
+    const netSide: 'LONG' | 'SHORT' | 'FLAT' = isFlat
+      ? 'FLAT'
+      : netNotionalUsd >= 0
+        ? 'LONG'
+        : 'SHORT';
+    return {
+      coin,
+      walletCount: b.wallets.size,
+      longSize: b.longSize,
+      shortSize: b.shortSize,
+      netSize,
+      longNotionalUsd: b.longNotionalUsd,
+      shortNotionalUsd: b.shortNotionalUsd,
+      grossNotionalUsd,
+      netNotionalUsd,
+      netSide,
+      unrealizedPnlUsd: b.unrealizedPnlUsd,
+    };
+  });
+
+  rows.sort((a, b) => b.grossNotionalUsd - a.grossNotionalUsd);
+  return rows;
+}
+
 export function combineWalletOverviews(overviews: readonly WalletOverview[]): MultiWalletOverview {
   const totals = {
     perpEquityUsd: 0,
@@ -252,6 +387,9 @@ export function combineWalletOverviews(overviews: readonly WalletOverview[]): Mu
     vaultEquityUsd: 0,
     totalEquityUsd: 0,
     marginUsedUsd: 0,
+    marginRatioPct: null as number | null,
+    weightedMarginUsagePct: null as number | null,
+    grossLeverage: null as number | null,
     withdrawableUsd: 0,
     totalNotionalUsd: 0,
     unrealizedPnlUsd: 0,
@@ -260,6 +398,8 @@ export function combineWalletOverviews(overviews: readonly WalletOverview[]): Mu
 
   const positions: PositionRow[] = [];
   const spotHoldings: SpotHoldingRow[] = [];
+  let weightedMarginNumerator = 0;
+  let weightedMarginDenominator = 0;
 
   for (const w of overviews) {
     totals.perpEquityUsd += w.perpEquityUsd;
@@ -271,18 +411,125 @@ export function combineWalletOverviews(overviews: readonly WalletOverview[]): Mu
     totals.totalNotionalUsd += w.totalNotionalUsd;
     totals.unrealizedPnlUsd += w.unrealizedPnlUsd;
     totals.openPositionCount += w.openPositionCount;
+    if (w.perpEquityUsd > 0 && w.marginRatioPct !== null) {
+      weightedMarginNumerator += w.perpEquityUsd * w.marginRatioPct;
+      weightedMarginDenominator += w.perpEquityUsd;
+    }
     positions.push(...w.positions);
     spotHoldings.push(...w.spotHoldings);
   }
 
+  totals.marginRatioPct = computeMarginRatioPct(totals.marginUsedUsd, totals.perpEquityUsd);
+  totals.weightedMarginUsagePct =
+    weightedMarginDenominator > 0 ? weightedMarginNumerator / weightedMarginDenominator : null;
+  totals.grossLeverage =
+    totals.perpEquityUsd > 0 ? totals.totalNotionalUsd / totals.perpEquityUsd : null;
+
   positions.sort((a, b) => b.notionalUsd - a.notionalUsd);
   spotHoldings.sort((a, b) => b.valueUsd - a.valueUsd);
+  const netExposureByCoin = computeNetCoinExposure(positions);
 
   return {
     wallets: [...overviews],
     totals,
+    netExposureByCoin,
     positions,
     spotHoldings,
+  };
+}
+
+export function evaluateMarginHealth(
+  combined: MultiWalletOverview,
+  thresholdsInput?: Partial<MarginRiskThresholds>,
+): MarginHealthSummary {
+  const warnMarginPct = thresholdsInput?.warnMarginPct ?? DEFAULT_WARN_MARGIN_PCT;
+  const warnLiqPct = thresholdsInput?.warnLiqPct ?? DEFAULT_WARN_LIQ_PCT;
+  const criticalMarginPct = Math.min(95, warnMarginPct + 15);
+  const criticalLiqPct = warnLiqPct / 2;
+
+  const warnings: RiskWarning[] = [];
+
+  if (
+    combined.totals.marginRatioPct !== null &&
+    combined.totals.marginRatioPct >= warnMarginPct
+  ) {
+    const severity: RiskSeverity =
+      combined.totals.marginRatioPct >= criticalMarginPct ? 'CRITICAL' : 'WARNING';
+    warnings.push({
+      severity,
+      code: 'PORTFOLIO_MARGIN',
+      metricPct: combined.totals.marginRatioPct,
+      thresholdPct: warnMarginPct,
+      message: `Portfolio margin ratio is ${combined.totals.marginRatioPct.toFixed(2)}% (threshold ${warnMarginPct.toFixed(2)}%).`,
+    });
+  }
+
+  if (combined.wallets.length > 1) {
+    for (const w of combined.wallets) {
+      if (w.marginRatioPct !== null && w.marginRatioPct >= warnMarginPct) {
+        const severity: RiskSeverity =
+          w.marginRatioPct >= criticalMarginPct ? 'CRITICAL' : 'WARNING';
+        warnings.push({
+          severity,
+          code: 'WALLET_MARGIN',
+          wallet: w.address,
+          walletLabel: w.label,
+          metricPct: w.marginRatioPct,
+          thresholdPct: warnMarginPct,
+          message: `Wallet ${w.label} margin ratio is ${w.marginRatioPct.toFixed(2)}% (threshold ${warnMarginPct.toFixed(2)}%).`,
+        });
+      }
+    }
+  }
+
+  let nearestLiquidation: MarginHealthSummary['nearestLiquidation'] = null;
+
+  for (const p of combined.positions) {
+    if (p.liquidationDistancePct === null) {
+      continue;
+    }
+    if (
+      nearestLiquidation === null ||
+      p.liquidationDistancePct < nearestLiquidation.liquidationDistancePct
+    ) {
+      nearestLiquidation = {
+        wallet: p.wallet,
+        walletLabel: p.walletLabel,
+        coin: p.coin,
+        side: p.side,
+        liquidationPx: p.liquidationPx,
+        liquidationDistancePct: p.liquidationDistancePct,
+      };
+    }
+
+    if (p.liquidationDistancePct <= warnLiqPct) {
+      const severity: RiskSeverity =
+        p.liquidationDistancePct <= criticalLiqPct ? 'CRITICAL' : 'WARNING';
+      warnings.push({
+        severity,
+        code: 'LIQUIDATION_DISTANCE',
+        wallet: p.wallet,
+        walletLabel: p.walletLabel,
+        coin: p.coin,
+        side: p.side,
+        metricPct: p.liquidationDistancePct,
+        thresholdPct: warnLiqPct,
+        message: `${p.walletLabel} ${p.coin} ${p.side} is ${p.liquidationDistancePct.toFixed(2)}% from liquidation (threshold ${warnLiqPct.toFixed(2)}%).`,
+      });
+    }
+  }
+
+  const hasCritical = warnings.some((w) => w.severity === 'CRITICAL');
+  const status: RiskStatus = hasCritical ? 'CRITICAL' : warnings.length > 0 ? 'WARNING' : 'OK';
+
+  return {
+    status,
+    thresholds: { warnMarginPct, warnLiqPct },
+    portfolioMarginRatioPct: combined.totals.marginRatioPct,
+    weightedMarginUsagePct: combined.totals.weightedMarginUsagePct,
+    grossLeverage: combined.totals.grossLeverage,
+    nearestLiquidation,
+    warnings,
   };
 }
 

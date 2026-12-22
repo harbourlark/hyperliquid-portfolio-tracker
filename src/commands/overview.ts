@@ -1,10 +1,20 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import {
   buildSpotPriceMap,
   buildWalletOverview,
   combineWalletOverviews,
+  DEFAULT_WARN_LIQ_PCT,
+  DEFAULT_WARN_MARGIN_PCT,
+  evaluateMarginHealth,
   type WalletOverview,
 } from '../analytics.js';
-import { readBoolFlag, readStringFlag, readStringFlags } from '../args.js';
+import {
+  readAddressFlags,
+  readBoolFlag,
+  readNumberFlag,
+  readStringFlag,
+} from '../args.js';
 import { createRestClient, networkLabel } from '../client.js';
 import {
   formatPct,
@@ -15,14 +25,60 @@ import {
   renderTable,
   toNumber,
 } from '../format.js';
+import {
+  resolveSnapshotFormat,
+  serializePortfolioSnapshot,
+  type PortfolioSnapshot,
+  type SnapshotFormat,
+} from '../snapshot.js';
 import { resolveWallets } from '../wallets.js';
 
-export async function runOverview(flags: Map<string, string[]>): Promise<void> {
+export interface OverviewRunOptions {
+  multiMode?: boolean;
+}
+
+export async function runMulti(flags: Map<string, string[]>): Promise<void> {
+  return runOverview(flags, { multiMode: true });
+}
+
+export async function runOverview(
+  flags: Map<string, string[]>,
+  options: OverviewRunOptions = {},
+): Promise<void> {
   const testnet = readBoolFlag(flags, 'testnet', process.env['HL_TESTNET'] === 'true');
   const json = readBoolFlag(flags, 'json', false);
   const dex = readStringFlag(flags, 'dex');
+  const warnMarginPct = readNumberFlag(
+    flags,
+    'warn-margin-pct',
+    DEFAULT_WARN_MARGIN_PCT,
+    1,
+    100,
+  );
+  const warnLiqPct = readNumberFlag(
+    flags,
+    'warn-liq-pct',
+    DEFAULT_WARN_LIQ_PCT,
+    0.1,
+    100,
+  );
+  const outFlag = readStringFlag(flags, 'out');
+  const formatFlag = readStringFlag(flags, 'format');
+
+  let exportTarget: { path: string; format: SnapshotFormat } | null = null;
+  if (outFlag !== undefined) {
+    const outPath = resolve(outFlag);
+    exportTarget = {
+      path: outPath,
+      format: resolveSnapshotFormat(formatFlag, outPath),
+    };
+  } else if (formatFlag !== undefined) {
+    // Validate format flag early even if --out was omitted
+    resolveSnapshotFormat(formatFlag, 'snapshot.json');
+  }
+
   const wallets = resolveWallets({
-    addressFlags: readStringFlags(flags, 'address'),
+    addressFlags: readAddressFlags(flags),
     walletsFile: readStringFlag(flags, 'wallets'),
     envAddress: process.env['HL_WALLET_ADDRESS'],
     envWallets: process.env['HL_WALLETS'],
@@ -70,16 +126,48 @@ export async function runOverview(flags: Map<string, string[]>): Promise<void> {
   );
 
   const combined = combineWalletOverviews(walletOverviews);
+  const risk = evaluateMarginHealth(combined, { warnMarginPct, warnLiqPct });
+  const capturedAtIso = new Date().toISOString();
+
+  const snapshot: PortfolioSnapshot = {
+    capturedAtIso,
+    network: networkLabel(testnet),
+    dex: dex ?? 'primary',
+    walletCount: combined.wallets.length,
+    totals: combined.totals,
+    risk,
+    netExposureByCoin: combined.netExposureByCoin,
+    wallets: combined.wallets,
+    positions: combined.positions,
+    spotHoldings: combined.spotHoldings,
+  };
+
+  let exported: { path: string; format: SnapshotFormat; rowCount: number; bytes: number } | undefined;
+  if (exportTarget) {
+    const serialized = serializePortfolioSnapshot(snapshot, exportTarget.format);
+    mkdirSync(dirname(exportTarget.path), { recursive: true });
+    writeFileSync(exportTarget.path, serialized.content, 'utf8');
+    exported = {
+      path: exportTarget.path,
+      format: exportTarget.format,
+      rowCount: serialized.rowCount,
+      bytes: Buffer.byteLength(serialized.content, 'utf8'),
+    };
+  }
 
   if (json) {
     console.log(
       JSON.stringify(
         {
-          network: networkLabel(testnet),
-          dex: dex ?? 'primary',
-          walletCount: combined.wallets.length,
-          totals: combined.totals,
-          wallets: combined.wallets,
+          capturedAtIso: snapshot.capturedAtIso,
+          network: snapshot.network,
+          dex: snapshot.dex,
+          walletCount: snapshot.walletCount,
+          totals: snapshot.totals,
+          risk: snapshot.risk,
+          netExposureByCoin: snapshot.netExposureByCoin,
+          wallets: snapshot.wallets,
+          ...(exported ? { exported } : {}),
         },
         null,
         2,
@@ -92,10 +180,11 @@ export async function runOverview(flags: Map<string, string[]>): Promise<void> {
     combined.wallets.length === 1
       ? combined.wallets[0]?.address ?? ''
       : `${combined.wallets.length} wallets`;
+  const title = options.multiMode
+    ? 'Hyperliquid Multi-Wallet Portfolio & Risk Overview'
+    : 'Hyperliquid Portfolio Overview';
 
-  console.log(
-    `Hyperliquid Portfolio Overview (${networkLabel(testnet)}${dex ? `, dex=${dex}` : ''}) | ${headerScope}`,
-  );
+  console.log(`${title} (${networkLabel(testnet)}${dex ? `, dex=${dex}` : ''}) | ${headerScope}`);
   console.log(
     `Total Equity: ${formatUsd(combined.totals.totalEquityUsd)}  |  Perp: ${formatUsd(combined.totals.perpEquityUsd)}  |  Spot: ${formatUsd(combined.totals.spotValueUsd)}  |  Vaults: ${formatUsd(combined.totals.vaultEquityUsd)}`,
   );
@@ -103,7 +192,26 @@ export async function runOverview(flags: Map<string, string[]>): Promise<void> {
     `Unrealised PnL: ${formatSignedUsd(combined.totals.unrealizedPnlUsd)}  |  Margin Used: ${formatUsd(combined.totals.marginUsedUsd)}  |  Withdrawable: ${formatUsd(combined.totals.withdrawableUsd)}  |  Open Positions: ${combined.totals.openPositionCount}`,
   );
 
-  if (combined.wallets.length > 1) {
+  // Margin Health & Liquidation Distance summary
+  const grossLevText =
+    risk.grossLeverage !== null ? `${risk.grossLeverage.toFixed(2)}x` : '-';
+  const nearestText = risk.nearestLiquidation
+    ? `${risk.nearestLiquidation.coin} ${risk.nearestLiquidation.side} (${formatPct(risk.nearestLiquidation.liquidationDistancePct)} away, liq ${formatPrice(risk.nearestLiquidation.liquidationPx)})`
+    : 'none';
+  console.log('');
+  console.log(
+    `Margin Health [${risk.status}]: Margin Ratio ${formatPct(risk.portfolioMarginRatioPct)} (weighted ${formatPct(risk.weightedMarginUsagePct)})  |  Gross Leverage: ${grossLevText}  |  Nearest Liq: ${nearestText}`,
+  );
+  console.log(
+    `Thresholds: warn margin >= ${risk.thresholds.warnMarginPct.toFixed(1)}%  |  warn liquidation distance <= ${risk.thresholds.warnLiqPct.toFixed(1)}%`,
+  );
+  if (risk.warnings.length > 0) {
+    for (const warning of risk.warnings) {
+      console.log(`  [${warning.severity}] ${warning.message}`);
+    }
+  }
+
+  if (combined.wallets.length > 1 || options.multiMode) {
     console.log('');
     console.log('Wallet Breakdown:');
     console.log(
@@ -114,6 +222,7 @@ export async function runOverview(flags: Map<string, string[]>): Promise<void> {
           { header: 'Perp', align: 'right' },
           { header: 'Spot', align: 'right' },
           { header: 'Vaults', align: 'right' },
+          { header: 'Margin Ratio', align: 'right' },
           { header: 'Unrealised PnL', align: 'right' },
           { header: 'Positions', align: 'right' },
         ],
@@ -123,6 +232,7 @@ export async function runOverview(flags: Map<string, string[]>): Promise<void> {
           formatUsd(w.perpEquityUsd),
           formatUsd(w.spotValueUsd),
           formatUsd(w.vaultEquityUsd),
+          formatPct(w.marginRatioPct),
           formatSignedUsd(w.unrealizedPnlUsd),
           String(w.openPositionCount),
         ]),
@@ -130,10 +240,37 @@ export async function runOverview(flags: Map<string, string[]>): Promise<void> {
     );
   }
 
-  console.log('');
-  if (combined.positions.length === 0) {
-    console.log('Open Perpetual Positions: none');
-  } else {
+  if (combined.netExposureByCoin.length > 0 && (combined.wallets.length > 1 || options.multiMode)) {
+    console.log('');
+    console.log(`Net Exposure by Coin (${combined.netExposureByCoin.length}):`);
+    console.log(
+      renderTable(
+        [
+          { header: 'Coin' },
+          { header: 'Net Side' },
+          { header: 'Wallets', align: 'right' },
+          { header: 'Long Notional', align: 'right' },
+          { header: 'Short Notional', align: 'right' },
+          { header: 'Gross Notional', align: 'right' },
+          { header: 'Net Notional', align: 'right' },
+          { header: 'Unrealised PnL', align: 'right' },
+        ],
+        combined.netExposureByCoin.map((e) => [
+          e.coin,
+          e.netSide,
+          String(e.walletCount),
+          formatUsd(e.longNotionalUsd),
+          formatUsd(e.shortNotionalUsd),
+          formatUsd(e.grossNotionalUsd),
+          formatSignedUsd(e.netNotionalUsd),
+          formatSignedUsd(e.unrealizedPnlUsd),
+        ]),
+      ),
+    );
+  }
+
+  if (combined.positions.length > 0) {
+    console.log('');
     console.log(`Open Perpetual Positions (${combined.positions.length}):`);
     const showWalletCol = combined.wallets.length > 1;
     const cols = [
@@ -194,6 +331,13 @@ export async function runOverview(flags: Map<string, string[]>): Promise<void> {
           formatUsd(s.valueUsd),
         ]),
       ),
+    );
+  }
+
+  if (exported) {
+    console.log('');
+    console.log(
+      `Snapshot exported (${exported.format.toUpperCase()}, ${exported.rowCount} rows, ${exported.bytes.toLocaleString('en-US')} bytes) -> ${exported.path}`,
     );
   }
 }
