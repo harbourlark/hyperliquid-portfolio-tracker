@@ -222,7 +222,7 @@ describe('multi-wallet overview and liquidation distance', () => {
       wallet: { address: ADDR_A, label: 'Wallet A' },
       perp: perpA,
       spot: spotA,
-      vaultDeposits: [{ vaultAddress: '0xvault', equity: '300' }],
+      vaultDeposits: [{ vaultAddress: '0xvault', equity: '300', lockedUntilTimestamp: 0 }],
       markPrices,
       spotPrices,
     });
