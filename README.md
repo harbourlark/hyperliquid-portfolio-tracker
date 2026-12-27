@@ -18,6 +18,19 @@ Every command runs without an API key, accepts multiple wallets through `--addre
 
 Requires Node.js 20 or newer.
 
+From npm, with Node.js 20 or newer:
+
+```bash
+# Run without installing
+npx --yes hyperliquid-portfolio-tracker --help
+
+# Or install globally, which adds the hl-portfolio command
+npm install -g hyperliquid-portfolio-tracker
+hl-portfolio --help
+```
+
+Or from a clone of this repository:
+
 ```bash
 git clone https://github.com/harbourlark/hyperliquid-portfolio-tracker.git
 cd hyperliquid-portfolio-tracker
