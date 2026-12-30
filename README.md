@@ -162,6 +162,29 @@ node dist/cli.js orders --address 0x010461c14e146ac35fe42271bdc1134ee31c703a --h
 
 Summaries cover all matching orders, regardless of `--limit`. Notional values use the order limit price and the quote currency of each market, so summaries are grouped by market. See the [Hyperliquid orders guide](https://docs.siebly.com/hyperliquid/guides/orders.html).
 
+### `diff`
+
+Compare two saved JSON portfolio snapshots, or compare a saved snapshot with current public account data:
+
+```sh
+hl-portfolio multi --address 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --out before.json
+hl-portfolio multi --address 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --out after.json
+
+hl-portfolio diff before.json after.json
+hl-portfolio diff before.json --current
+hl-portfolio diff before.json after.json --coin BTC
+hl-portfolio diff before.json after.json --min-change-usd 10 --out changes.csv
+hl-portfolio diff before.json after.json --include-unchanged --json
+```
+
+The report includes changes in portfolio equity, margin, wallets, perpetual positions, Spot holdings and margin-risk status. Position statuses identify opened, closed, flipped and changed positions. `signedSize` is negative for short positions.
+
+Comparing two files works offline. `--current` reads the wallets, network and DEX from the saved file. JSON output from `overview --json` or `multi --json` can also be used as input. CSV and JSONL snapshots cannot be used as comparison input.
+
+Unchanged metrics are hidden unless `--include-unchanged` is set. With `--coin`, only that market's positions and Spot holdings are reported, plus any added or removed wallets. Risk-status, leverage and position-count changes remain visible when `--min-change-usd` filters smaller value changes. When a wallet is added to or removed from the tracked set, the report marks that wallet without classifying its individual positions as opened or closed.
+
+Export changes as JSON, CSV or JSONL with `--out` or `--format`. Existing output files are not overwritten. The command rejects snapshots from different networks or DEXs and snapshots supplied in reverse chronological order. Changes in equity include deposits and withdrawals; use `pnl` for realised PnL.
+
 ### `export`
 
 Builds a chronologically sorted accounting and tax ledger from fills, funding payments, and non-funding ledger updates (`getUserNonFundingLedgerUpdates()`). Dry-run preview is enabled by default so no file is written until `--live` is passed.

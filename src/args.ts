@@ -20,6 +20,7 @@ const VALUE_FLAGS = new Set([
   'side',
   'status',
   'limit',
+  'min-change-usd',
 ]);
 
 const BOOLEAN_FLAGS = new Set([
@@ -30,6 +31,8 @@ const BOOLEAN_FLAGS = new Set([
   'version',
   'no-ledger',
   'history',
+  'current',
+  'include-unchanged',
 ]);
 
 export function parseArgs(argv: readonly string[]): ParsedArgs {

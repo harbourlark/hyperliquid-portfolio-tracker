@@ -35,6 +35,7 @@ import { resolveWallets } from '../wallets.js';
 
 export interface OverviewRunOptions {
   multiMode?: boolean;
+  onSnapshot?: (snapshot: PortfolioSnapshot) => void;
 }
 
 export async function runMulti(flags: Map<string, string[]>): Promise<void> {
@@ -141,6 +142,11 @@ export async function runOverview(
     positions: combined.positions,
     spotHoldings: combined.spotHoldings,
   };
+
+  if (options.onSnapshot) {
+    options.onSnapshot(snapshot);
+    return;
+  }
 
   let exported: { path: string; format: SnapshotFormat; rowCount: number; bytes: number } | undefined;
   if (exportTarget) {

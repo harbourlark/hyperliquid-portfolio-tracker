@@ -3,6 +3,7 @@ import { parseArgs, readBoolFlag } from './args.js';
 import { loadDotEnv } from './client.js';
 import { runExport } from './commands/export.js';
 import { runMulti, runOverview } from './commands/overview.js';
+import { runDiff } from './commands/diff.js';
 import { runOrders } from './commands/orders.js';
 import { runPnl } from './commands/pnl.js';
 import { runWatch } from './commands/watch.js';
@@ -21,6 +22,7 @@ Commands:
   multi      Multi-wallet aggregation with net coin exposure, weighted margin usage, and risk alerts
   pnl        Realised PnL, trading fees, net funding, win rate, and per-coin breakdown
   orders     Open orders, trigger orders and order history across wallets, with filters and exports
+  diff       Compare saved JSON portfolio snapshots or compare a saved snapshot with current data
   export     Tax and accounting-ready CSV, JSON, or JSONL ledger export (dry-run by default; --live writes)
   watch      Live WebSocket equity, fill, and funding stream (pure NDJSON with --json)
 
@@ -29,6 +31,13 @@ Order options:
   --side <buy|sell>         Filter orders by side
   --status <status>         Filter history by status (open, filled, cancelled, rejected or exact API status)
   --limit <n>               Maximum orders displayed in terminal or JSON output (default: 50)
+
+Diff options:
+  hl-portfolio diff <before.json> <after.json>
+  --current                 Compare the saved snapshot with live data for the same wallets, network and DEX
+  --min-change-usd <n>      Hide changes below this absolute USD value (default: 0)
+  --include-unchanged       Include unchanged metrics
+  --coin <symbol>           With diff, show only position and Spot holding changes for this market
 
 Common options:
   --address <0x...>         Wallet address (repeatable or comma-separated)
@@ -75,6 +84,9 @@ async function main(): Promise<void> {
       return;
     case 'orders':
       await runOrders(parsed.flags);
+      return;
+    case 'diff':
+      await runDiff(parsed.flags, parsed.positionals);
       return;
     case 'export':
       await runExport(parsed.flags);
