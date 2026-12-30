@@ -3,6 +3,7 @@ import { parseArgs, readBoolFlag } from './args.js';
 import { loadDotEnv } from './client.js';
 import { runExport } from './commands/export.js';
 import { runMulti, runOverview } from './commands/overview.js';
+import { runOrders } from './commands/orders.js';
 import { runPnl } from './commands/pnl.js';
 import { runWatch } from './commands/watch.js';
 
@@ -19,8 +20,15 @@ Commands:
   overview   Unified perp, spot, and vault equity with margin health and snapshot export
   multi      Multi-wallet aggregation with net coin exposure, weighted margin usage, and risk alerts
   pnl        Realised PnL, trading fees, net funding, win rate, and per-coin breakdown
+  orders     Open orders, trigger orders and order history across wallets, with filters and exports
   export     Tax and accounting-ready CSV, JSON, or JSONL ledger export (dry-run by default; --live writes)
   watch      Live WebSocket equity, fill, and funding stream (pure NDJSON with --json)
+
+Order options:
+  --history                 Show the latest status of recent historical orders
+  --side <buy|sell>         Filter orders by side
+  --status <status>         Filter history by status (open, filled, cancelled, rejected or exact API status)
+  --limit <n>               Maximum orders displayed in terminal or JSON output (default: 50)
 
 Common options:
   --address <0x...>         Wallet address (repeatable or comma-separated)
@@ -28,13 +36,13 @@ Common options:
   --wallets <file>          Path to a JSON or newline-delimited wallet list
   --warn-margin-pct <n>     Margin ratio warning threshold % for overview/multi (default: 75)
   --warn-liq-pct <n>        Liquidation distance warning threshold % for overview/multi (default: 15)
-  --days <n>                Lookback window in days for pnl/export (default: 30, range: 1..3650)
-  --coin <symbol>           Filter pnl report to a single market (e.g. BTC, ETH)
-  --format <csv|json|jsonl> Output file format (inferred from --out extension in overview/multi)
+  --days <n>                Lookback window in days for pnl/export/orders --history (default: 30, range: 1..3650)
+  --coin <symbol>           Filter pnl or orders report to a single market (e.g. BTC, ETH)
+  --format <csv|json|jsonl> Output file format (inferred from --out extension in overview/multi/orders)
   --out <path>              Target file path for snapshot or ledger export
   --live                    Write tax ledger export output to disk (default is dry-run preview)
   --duration <sec>          Stop watch automatically after N seconds (default: 0 = run until Ctrl+C)
-  --dex <name>              Query a specific HIP-3 builder-deployed perp DEX in overview/multi
+  --dex <name>              Query a specific HIP-3 builder-deployed perp DEX in overview/multi/orders
   --testnet                 Use Hyperliquid testnet endpoints
   --json                    Emit structured JSON (or NDJSON for watch)
   -h, --help                Show this help message
@@ -64,6 +72,9 @@ async function main(): Promise<void> {
       return;
     case 'pnl':
       await runPnl(parsed.flags);
+      return;
+    case 'orders':
+      await runOrders(parsed.flags);
       return;
     case 'export':
       await runExport(parsed.flags);

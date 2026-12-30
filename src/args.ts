@@ -17,6 +17,9 @@ const VALUE_FLAGS = new Set([
   'preview',
   'warn-margin-pct',
   'warn-liq-pct',
+  'side',
+  'status',
+  'limit',
 ]);
 
 const BOOLEAN_FLAGS = new Set([
@@ -26,6 +29,7 @@ const BOOLEAN_FLAGS = new Set([
   'help',
   'version',
   'no-ledger',
+  'history',
 ]);
 
 export function parseArgs(argv: readonly string[]): ParsedArgs {

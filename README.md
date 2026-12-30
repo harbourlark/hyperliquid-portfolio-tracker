@@ -9,6 +9,7 @@ Zero-API-key TypeScript CLI for Hyperliquid multi-wallet portfolio valuation, ma
 - **`overview`**: Unified perpetual, spot, and vault equity for one or more public `0x...` wallets, including margin health status, liquidation distance, open perpetual positions, unrealised PnL, ROE, leverage, and optional snapshot export via `--out`.
 - **`multi`**: Multi-wallet portfolio aggregation for desks, subaccounts, and bot fleets. Combines perpetual equity, spot balances, vault equity, net notional exposure by coin across long and short wallets, weighted margin usage, and configurable margin and liquidation distance warnings.
 - **`pnl`**: Realised PnL, trading fees (including builder fees), net funding payments, closing trade count, win rate, profit factor, per-coin breakdown, and Hyperliquid portfolio period snapshots over any lookback window.
+- **`orders`**: Open orders, including attached take-profit and stop-loss orders, or the latest status of historical orders across multiple wallets. Filter by market, side and status, summarise orders by market and compare open orders with current mid prices.
 - **`export`**: Tax and accounting-ready ledger export combining fills, hourly funding payments, and non-funding ledger updates (deposits, withdrawals, transfers, staking) in RFC 4180 CSV, JSON, or JSONL. Runs in dry-run preview mode by default; pass `--live` to write the file to disk.
 - **`watch`**: Live Hyperliquid WebSocket monitor (`WebsocketClient` with `connectionTimeout: 10_000`) subscribing to `clearinghouseState`, `userFills`, and `userFundings` across tracked wallets, emitting clean human-readable output or pure NDJSON with `--json`.
 
@@ -136,6 +137,30 @@ Aggregates fills and hourly funding payments across the requested window, calcul
 | `--coin <symbol>` | all | Restrict fills and funding to a single market (e.g. `BTC`) |
 | `--testnet` | `false` | Use Hyperliquid testnet endpoints |
 | `--json` | `false` | Emit machine-readable JSON |
+
+### `orders`
+
+Uses `RestClient.getFrontendOpenOrders()` for current open orders, including attached take-profit and stop-loss orders. Child orders retain their parent order ID. With `--history`, `RestClient.getOrderHistory()` returns recent order history across DEXes. The command keeps the latest returned status for each order. Hyperliquid only returns a limited number of recent historical orders, and the command warns when that limit is reached.
+
+```bash
+node dist/cli.js orders --addresses 0x010461c14e146ac35fe42271bdc1134ee31c703a,0xdfc24b077bc1425ad1dea75bcb6f8158e10df303
+node dist/cli.js orders --address 0x010461c14e146ac35fe42271bdc1134ee31c703a --coin BTC --side buy --out open-orders.csv
+node dist/cli.js orders --address 0x010461c14e146ac35fe42271bdc1134ee31c703a --history --days 7 --status cancelled --limit 20
+```
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--history` | `false` | Show historical orders instead of open orders |
+| `--coin <symbol>` | all | Filter by market, for example `BTC` or a HIP-3 market named `dex:COIN` |
+| `--side buy` or `--side sell` | both | Filter by order side |
+| `--status <status>` | all | Historical status: `open`, `filled`, `cancelled`, `rejected`, or an exact API status |
+| `--days <n>` | `30` | Historical orders whose latest status changed within this many days |
+| `--dex <name>` | primary | HIP-3 DEX for open orders |
+| `--limit <n>` | `50` | Maximum orders displayed in the terminal or JSON output |
+| `--out <path>` | none | Write every matching order to a CSV, JSON or JSONL file |
+| `--format <format>` | inferred from `--out` | Export format: `csv`, `json` or `jsonl` |
+
+Summaries cover all matching orders, regardless of `--limit`. Notional values use the order limit price and the quote currency of each market, so summaries are grouped by market. See the [Hyperliquid orders guide](https://docs.siebly.com/hyperliquid/guides/orders.html).
 
 ### `export`
 
