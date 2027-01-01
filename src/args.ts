@@ -21,6 +21,7 @@ const VALUE_FLAGS = new Set([
   'status',
   'limit',
   'min-change-usd',
+  'moves',
 ]);
 
 const BOOLEAN_FLAGS = new Set([

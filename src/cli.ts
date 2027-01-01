@@ -6,6 +6,7 @@ import { runMulti, runOverview } from './commands/overview.js';
 import { runDiff } from './commands/diff.js';
 import { runOrders } from './commands/orders.js';
 import { runPnl } from './commands/pnl.js';
+import { runStress } from './commands/stress.js';
 import { runWatch } from './commands/watch.js';
 
 const VERSION = '1.1.0';
@@ -23,6 +24,7 @@ Commands:
   pnl        Realised PnL, trading fees, net funding, win rate, and per-coin breakdown
   orders     Open orders, trigger orders and order history across wallets, with filters and exports
   diff       Compare saved JSON portfolio snapshots or compare a saved snapshot with current data
+  stress     Simulate price movements and show estimated equity and liquidation risk
   export     Tax and accounting-ready CSV, JSON, or JSONL ledger export (dry-run by default; --live writes)
   watch      Live WebSocket equity, fill, and funding stream (pure NDJSON with --json)
 
@@ -31,6 +33,11 @@ Order options:
   --side <buy|sell>         Filter orders by side
   --status <status>         Filter history by status (open, filled, cancelled, rejected or exact API status)
   --limit <n>               Maximum orders displayed in terminal or JSON output (default: 50)
+
+Stress options:
+  hl-portfolio stress [snapshot.json]
+  --moves=<n,n,...>         Price movements in percent (default: -50,-30,-20,-10,10,20,30,50)
+  --coin <symbol>           With stress, move only this perpetual market or Spot token
 
 Diff options:
   hl-portfolio diff <before.json> <after.json>
@@ -47,7 +54,7 @@ Common options:
   --warn-liq-pct <n>        Liquidation distance warning threshold % for overview/multi (default: 15)
   --days <n>                Lookback window in days for pnl/export/orders --history (default: 30, range: 1..3650)
   --coin <symbol>           Filter pnl or orders report to a single market (e.g. BTC, ETH)
-  --format <csv|json|jsonl> Output file format (inferred from --out extension in overview/multi/orders)
+  --format <csv|json|jsonl> Output file format (inferred from --out extension in overview/multi/orders/stress)
   --out <path>              Target file path for snapshot or ledger export
   --live                    Write tax ledger export output to disk (default is dry-run preview)
   --duration <sec>          Stop watch automatically after N seconds (default: 0 = run until Ctrl+C)
@@ -84,6 +91,9 @@ async function main(): Promise<void> {
       return;
     case 'orders':
       await runOrders(parsed.flags);
+      return;
+    case 'stress':
+      await runStress(parsed.flags, parsed.positionals);
       return;
     case 'diff':
       await runDiff(parsed.flags, parsed.positionals);

@@ -9,6 +9,7 @@ Zero-API-key TypeScript CLI for Hyperliquid multi-wallet portfolio valuation, ma
 - **`overview`**: Unified perpetual, spot, and vault equity for one or more public `0x...` wallets, including margin health status, liquidation distance, open perpetual positions, unrealised PnL, ROE, leverage, and optional snapshot export via `--out`.
 - **`multi`**: Multi-wallet portfolio aggregation for desks, subaccounts, and bot fleets. Combines perpetual equity, spot balances, vault equity, net notional exposure by coin across long and short wallets, weighted margin usage, and configurable margin and liquidation distance warnings.
 - **`pnl`**: Realised PnL, trading fees (including builder fees), net funding payments, closing trade count, win rate, profit factor, per-coin breakdown, and Hyperliquid portfolio period snapshots over any lookback window.
+- **`stress`**: Simulated portfolio equity across rising and falling markets, with separate perpetual and Spot changes, liquidation warnings and CSV or JSON exports.
 - **`orders`**: Open orders, including attached take-profit and stop-loss orders, or the latest status of historical orders across multiple wallets. Filter by market, side and status, summarise orders by market and compare open orders with current mid prices.
 - **`export`**: Tax and accounting-ready ledger export combining fills, hourly funding payments, and non-funding ledger updates (deposits, withdrawals, transfers, staking) in RFC 4180 CSV, JSON, or JSONL. Runs in dry-run preview mode by default; pass `--live` to write the file to disk.
 - **`watch`**: Live Hyperliquid WebSocket monitor (`WebsocketClient` with `connectionTimeout: 10_000`) subscribing to `clearinghouseState`, `userFills`, and `userFundings` across tracked wallets, emitting clean human-readable output or pure NDJSON with `--json`.
@@ -123,6 +124,23 @@ Fetches perpetual clearinghouse state, spot token balances, vault deposits, and 
 | `--dex <name>` | primary | Query a specific HIP-3 builder-deployed perpetual DEX |
 | `--testnet` | `false` | Use Hyperliquid testnet endpoints |
 | `--json` | `false` | Emit machine-readable JSON |
+
+### `stress`
+
+Simulates price movements for live wallets or a saved JSON snapshot. Long and short perpetual positions and Spot holdings are calculated separately for each wallet. The default scenarios move prices by -50%, -30%, -20%, -10%, 10%, 20%, 30% and 50%.
+
+```bash
+node dist/cli.js stress --address 0x010461c14e146ac35fe42271bdc1134ee31c703a
+node dist/cli.js stress portfolio.json --moves=-40,-20,20,40
+node dist/cli.js stress portfolio.json --coin BTC --out btc-stress.csv
+node dist/cli.js stress --address 0x010461c14e146ac35fe42271bdc1134ee31c703a --dex xyz --json
+```
+
+Use `=` when passing negative movements to `--moves`. A saved snapshot supplies its own wallets, network and DEX. Broad scenarios leave stablecoin balances unchanged; select a stablecoin with `--coin` to simulate a change in its price. Vault equity remains unchanged.
+
+JSON output includes each wallet and the positions whose reported liquidation price would be reached. CSV exports one row per wallet and scenario, and JSONL exports one scenario per line. Choose a new file for `--out`; existing files are not overwritten.
+
+These are static estimates. They exclude funding, trading costs and liquidation losses, and actual liquidation prices can change as the market moves. Unpriced Spot holdings are listed as warnings.
 
 ### `pnl`
 
